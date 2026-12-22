@@ -177,8 +177,6 @@ final class Library {
         }
         rateEarlierFavorites()
         tidyEarlierReadStories()
-        rateFavoritesPageStories()
-        rateBestOfTheBest()
     }
 
     /// Stories marked read before marking read removed chapters and asked for a
@@ -200,61 +198,6 @@ final class Library {
 
     /// Favorites loaded before they came with a rating get one star, once. They are
     /// the read stories that were never downloaded or rated.
-    /// One-time: stories in "The best of the best" section of lunarmobiscuit.com/harry-potter get 3 stars.
-    private func rateBestOfTheBest() {
-        let key = "bestOfTheBestRatedThreeStars"
-        guard !UserDefaults.standard.bool(forKey: key) else { return }
-        for index in stories.indices
-        where Self.threeStarStories.contains(stories[index].id) && stories[index].rating != .three {
-            stories[index].rating = .three
-            do { try write(stories[index]) } catch { errorMessage = error.localizedDescription; return }
-        }
-        UserDefaults.standard.set(true, forKey: key)
-    }
-
-    private static let threeStarStories: Set<Int> = [
-        5782108, 10636246, 12975806, 10070079, 11463030, 12155794, 12886674, 13954844, 7038840, 5244813,
-        14000629, 10690435, 6439871, 9750991, 10937871, 6855183, 13946089, 13133746, 13445758, 14034627,
-        14015303, 6511737, 10101403, 12548959, 13460086, 13336501, 14112505, 8186071, 3160475, 5820125,
-        11995519, 9048823, 12562072, 4068153, 13713964, 13140418, 11898648, 13915969, 13235502, 13455978,
-        9444812, 10766595, 9963013, 13974760, 8101469, 13581651, 10485934, 5446275, 10996537, 12188150,
-        12357903, 13138757, 13022013, 12231363, 11811498, 11951322, 13161688, 11487772, 9495799, 12744735,
-        10649604, 9774121, 5835213, 12177763, 12563401, 5071058, 13875744, 12723602, 2156663, 6031176,
-        9766604, 11033616,
-    ]
-
-    /// One-time: stories in the "Long stories worth reading" and "Quick, short, fun stories" sections
-    /// of lunarmobiscuit.com/harry-potter get 2 stars. Stories not in the library are skipped.
-    private func rateFavoritesPageStories() {
-        let key = "favoritesPageRatedTwoStars"
-        guard !UserDefaults.standard.bool(forKey: key) else { return }
-        for index in stories.indices where Self.twoStarStories.contains(stories[index].id) {
-            stories[index].rating = .two
-            do { try write(stories[index]) } catch { errorMessage = error.localizedDescription; return }
-        }
-        UserDefaults.standard.set(true, forKey: key)
-    }
-
-    private static let twoStarStories: Set<Int> = [
-        5178251, 4393951, 14069135, 5602286, 10814626, 4357909, 13971106, 13764970, 8289640, 13586310,
-        11326267, 3736151, 13818915, 14162628, 11697407, 12910629, 10728064, 13794583, 13805431, 8197451,
-        13053991, 8509020, 8502353, 3655940, 14061679, 13815504, 13740353, 8286141, 8895954, 10349675,
-        2771223, 10516162, 12805587, 13873171, 3290886, 10991501, 6737085, 13575326, 8274000, 6992471,
-        12407442, 5189916, 12637568, 13722079, 4801140, 2275101, 14127708, 4536005, 4745329, 12442788,
-        12879819, 13490512, 5077573, 14105080, 1461571, 5498748, 11863248, 6035532, 14080910, 13986094,
-        13984261, 13617073, 12779488, 4334542, 10610076, 9977668, 7222456, 11027125, 6311215, 6554334,
-        6944370, 13791274, 8678295, 6413108, 12101842, 5967610, 6626056, 13764597, 13661038, 5485394,
-        13671859, 10871795, 14018403, 6392543, 12677151, 13645591, 13683806, 13775836, 14209284, 2950571,
-        14153058, 13890738, 7619993, 13553502, 11703507, 11995521, 13667486, 14061769, 13828136, 4818951,
-        10322897, 13667926, 13737681, 11578769, 12942599, 9132770, 13635950, 14176346, 11842088, 12902364,
-        10938984, 11732807, 13595077, 13249509, 10643798, 13948990, 14074007, 11583668, 13323518, 13963318,
-        13580230, 4745452, 10911591, 10238948, 13647611, 14039249, 13159603, 3941656, 2318355, 5201691,
-        10633160, 5940343, 14179786, 13266686, 13069254, 13766157, 2416169, 13647810, 9769093, 12900160,
-        12855052, 12162263, 13762428, 13872760, 13089071, 13762036, 13539450, 9037628, 13785273, 12241361,
-        13732257, 13941385, 8814161, 14152032, 14150086, 2783534, 11189707, 13580753, 13846168, 9891519,
-        13784583, 12760388, 6693259, 7395979, 12889994, 13398738, 13696477, 7470334,
-    ]
-
     private func rateEarlierFavorites() {
         let key = "favoritesRatedThumbsUp"
         guard !UserDefaults.standard.bool(forKey: key) else { return }
