@@ -33,7 +33,7 @@ Swipe a story to mark it read, check for new chapters, rate it or open it on the
   fanfiction.net link to jump straight to that story.
 
 <p align="center">
-  <img src="Screenshots/read-by-title.png" width="400" alt="The Read page sorted by title, with the A–Z index along the right edge">
+  <img src="Screenshots/read-search.png" width="400" alt="The Read page searching for Hermione, with stories whose titles match listed first">
 </p>
 
 ## The reader
