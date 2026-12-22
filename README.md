@@ -6,20 +6,22 @@ in a clean, distraction-free reader, with no network needed.
 
 FanFic is an independent project and is not affiliated with fanfiction.net.
 
+<p align="center">
+  <img src="Screenshots/reading.png" width="400" alt="The Reading page, listing stories in progress with the chapter reached in each">
+  <img src="Screenshots/read-by-rating.png" width="400" alt="The Read page, sorted by rating, with three-star stories at the top">
+</p>
+
 ## Getting stories
 
 - **Load your Favorites.** Sign in to fanfiction.net inside the app, and FanFic reads your
-  Favorites list and adds every story on it.
+  Favorites list and adds every story automatically.
 - **Add a single story** by pasting its link.
-- **Downloads run in the background**, one chapter at a time. They are paced slowly on
-  purpose (a chapter every 10–16 seconds) so the app is gentle on the site. A strip at the
-  bottom of the screen shows what's still being fetched.
-- **Story details** (summary, word count, rating, status and so on) are filled in for every
-  story, including ones you've already finished.
+- **Downloads run in the background**, one chapter at a time.
+- **Story details** meta data for every story.
 
 ## Two pages: Reading and Read
 
-**Reading** holds the stories you're in the middle of, each showing which chapter you're on.
+**Reading** holds the stories you're reading or queued up for reading, each showing which chapter you're on.
 Swipe a story to mark it read, check for new chapters, rate it or open it on the web.
 
 **Read** holds the stories you've finished, ready to find again or re-read:
@@ -27,22 +29,23 @@ Swipe a story to mark it read, check for new chapters, rate it or open it on the
 - **Ratings** of one to three stars, set when you finish a story or any time after.
 - **Sorting** by rating (grouped under ★★★, ★★☆, ★☆☆ and unrated), by title (with an A–Z
   index along the side) or by length.
-- **A star filter** to show everything, only three-star stories, two stars and up, or any
-  rated story.
 - **Search** across titles, authors and summaries. Title matches come first. Paste a
   fanfiction.net link to jump straight to that story.
-- Swipe a finished story to re-read it, which downloads its chapters again.
-- Finished stories whose chapters aren't on the iPad open on fanfiction.net instead.
+
+<p align="center">
+  <img src="Screenshots/read-by-title.png" width="400" alt="The Read page sorted by title, with the A–Z index along the right edge">
+</p>
 
 ## The reader
 
-- Picks up exactly where you left off, in every story.
+- The stories are cached on your iPad, readable offline.
 - Adjustable text: choose the font and size.
-- A chapter list for jumping anywhere in the story.
-- **Clean mode** hides everything but the text. Tap the page to enter it, then:
-  - swipe left or right to slide to the next or previous chapter,
-  - tap the bottom-left or bottom-right corner to go back or forward a chapter,
-  - tap the bottom centre, or pinch with two fingers, to bring the controls back.
+- **Clean mode** hides everything but the text. Tap to enter, swipe to navigate, pinch to leave.
+
+<p align="center">
+  <img src="Screenshots/reader.png" width="400" alt="A chapter open in the reader, with the chapter list, text settings and chapter arrows">
+  <img src="Screenshots/clean-mode.png" width="400" alt="The same chapter in clean mode, showing only the text">
+</p>
 
 ## Building
 
