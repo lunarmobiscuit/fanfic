@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg id="Layer_1" xmlns="http://www.w3.org/2000/svg" version="1.1" viewBox="0 0 1024 1024">
+  <!-- Generator: Adobe Illustrator 31.0.1, SVG Export Plug-In . SVG Version: 2.1.5 Build 8)  -->
+  <defs>
+    <style>
+      .st0 {
+        fill: #868686;
+        stroke: #d1d1d1;
+        stroke-miterlimit: 41;
+        stroke-width: 12.3px;
+      }
+
+      .st1 {
+        fill: #400a10;
+      }
+
+      .st2 {
+        fill: #851521;
+      }
+
+      .st3 {
+        fill: #6c111b;
+      }
+
+      .st4 {
+        fill: #fff;
+      }
+
+      .st5 {
+        fill: #e8b833;
+        stroke: #6c111b;
+        stroke-linejoin: round;
+        stroke-width: 12px;
+      }
+    </style>
+  </defs>
+  <rect class="st1" width="1024" height="1024"/>
+  <rect class="st2" x="132.4" y="293.5" width="773.1" height="527.6" rx="85.1" ry="85.1"/>
+  <rect class="st3" x="125.4" y="286.5" width="773.1" height="527.6" rx="81.3" ry="81.3"/>
+  <g id="Uo4jqF">
+    <path class="st4" d="M854.4,726l.5-419.8c.1-108.2-228.2-84.4-345.3-3.2-89.7-67.4-256.7-88.3-320.5-49.5-10.6,6.4-20,33.7-20,48l.6,433.6c0,18.7,26.2,39.9,43.9,35.8,210.6-48.7,267.7,77,323.6,41C713.6,698.3,854.2,824.8,854.4,726Z"/>
+  </g>
+  <path class="st0" d="M512,303v514"/>
+  <path class="st5" d="M303.9,937.8l137.7-299.3h-80.8l119.7-167.6h-77.8l188.5-326.2h209.5l-218.4,269.4h68.8l-149.7,176.5h80.9L303.9,937.8Z"/>
+</svg>

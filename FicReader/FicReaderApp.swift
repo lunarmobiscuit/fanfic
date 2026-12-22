@@ -1,0 +1,103 @@
+import SwiftUI
+import WebKit
+
+@main
+struct FicReaderApp: App {
+    @State private var library: Library
+    @State private var downloader: Downloader
+
+    init() {
+        let library = Library()
+        _library = State(initialValue: library)
+        _downloader = State(initialValue: Downloader(library: library))
+    }
+
+    var body: some Scene {
+        WindowGroup {
+            RootView()
+                .environment(library)
+                .environment(downloader)
+        }
+    }
+}
+
+/// Keeps the download page alive behind the library, so stories can be read
+/// while others download, and brings it forward when it needs attention.
+struct RootView: View {
+    @Environment(Downloader.self) private var downloader
+    @Environment(\.scenePhase) private var scenePhase
+
+    var body: some View {
+        ZStack {
+            BrowserView()
+                .accessibilityHidden(!downloader.showsBrowser)
+                .allowsHitTesting(downloader.showsBrowser)
+            LibraryView()
+                .background(Color(.systemBackground))
+                .opacity(downloader.showsBrowser ? 0 : 1)
+                .accessibilityHidden(downloader.showsBrowser)
+                .allowsHitTesting(!downloader.showsBrowser)
+        }
+        // Missing story details are filled in slowly while the app is open.
+        .onChange(of: scenePhase, initial: true) { _, phase in
+            if phase == .active { downloader.startDetails() }
+        }
+    }
+}
+
+struct BrowserView: View {
+    @Environment(Downloader.self) private var downloader
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 12) {
+                Button { downloader.closeBrowser() } label: {
+                    Image(systemName: "chevron.left")
+                        .font(.title2.weight(.semibold))
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel("Library")
+                Text(message).font(.callout)
+                Spacer()
+                Group {
+                    if downloader.isRunning {
+                        if !isLoadingFavorites {
+                            Button("Reload Chapter") { downloader.reloadChapter() }
+                        }
+                        Button("Stop", role: .destructive) { downloader.stop() }
+                    } else {
+                        Button("Load Favorites", systemImage: "heart") { downloader.loadFavorites() }
+                    }
+                }
+                .buttonStyle(.bordered)
+            }
+            .padding()
+            Divider()
+            WebPage(webView: downloader.webView)
+        }
+        .background(Color(.systemBackground))
+    }
+
+    private var isLoadingFavorites: Bool {
+        if case .favorites = downloader.phase { true } else { false }
+    }
+
+    private var message: String {
+        if case .favorites(let page, let pages) = downloader.phase {
+            let waiting = downloader.favoritesMessage.map { " \($0)" } ?? ""
+            return "Loading favorites, page \(page) of \(pages). Pages load slowly on purpose.\(waiting)"
+        }
+        if !downloader.isRunning, let result = downloader.favoritesMessage { return result }
+        if downloader.phase == .needsPerson {
+            return "fanfiction.net needs you. Sign in or finish the check below, and the download will carry on. If you end up on another page, tap Reload Chapter."
+        }
+        return downloader.isRunning ? "Downloading…" : "Sign in, then tap ‹ to return to your library."
+    }
+}
+
+struct WebPage: UIViewRepresentable {
+    let webView: WKWebView
+    func makeUIView(context: Context) -> WKWebView { webView }
+    func updateUIView(_ view: WKWebView, context: Context) {}
+}
