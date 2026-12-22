@@ -1,0 +1,355 @@
+import AppKit
+import SwiftUI
+
+/// How the Read list is sorted.
+enum ReadSort: String, CaseIterable, Identifiable {
+    case rating, title, length
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .rating: "Sort by Rating"
+        case .title: "Sort by Title"
+        case .length: "Sort by Length"
+        }
+    }
+    var icon: String {
+        switch self {
+        case .rating: "star"
+        case .title: "textformat.abc"
+        case .length: "ruler"
+        }
+    }
+}
+
+/// The iPad's Read page: every story read, sorted and searchable. A story opens
+/// on fanfiction.net in the web browser.
+struct ReadView: View {
+    @Environment(MacLibrary.self) private var library
+    @State private var search = ""
+    @State private var selection: Set<Int> = []
+    @AppStorage("readSort") private var sort = ReadSort.rating
+    /// The fewest stars a story needs to be listed; 0 lists every story.
+    @AppStorage("readMinimumStars") private var minimumStars = 0
+
+    private var searchWords: [String] { search.split(separator: " ").map(String.init) }
+    private var searchLink: StoryLink? { StoryLink(search) }
+    private var isSearching: Bool { !searchWords.isEmpty }
+
+    /// Sorted by rating (best first), title, or length (shortest first; unknown lengths
+    /// last), with title breaking ties.
+    private var shown: [Story] {
+        let words = searchWords
+        let link = searchLink
+        return library.readStories.filter { story in
+            if let link { return story.id == link.id }
+            return (story.rating?.stars ?? 0) >= minimumStars && words.allSatisfy { word in
+                [story.title, story.author, story.summary].contains { $0.localizedStandardContains(word) }
+            }
+        }.sorted { first, second in
+            switch sort {
+            case .rating:
+                let (a, b) = (Rating.rank(first.rating), Rating.rank(second.rating))
+                if a != b { return a < b }
+            case .length:
+                let (a, b) = (first.words ?? .max, second.words ?? .max)
+                if a != b { return a < b }
+            case .title: break
+            }
+            return first.title.localizedStandardCompare(second.title) == .orderedAscending
+        }
+    }
+
+    /// Split under rating headings, or first letters in the Title sort. While searching,
+    /// title matches come first, then stories matching only by author or summary.
+    private var groups: [(title: String, stories: [Story])] {
+        let stories = shown
+        if isSearching {
+            if searchLink != nil { return [("", stories)] }
+            let words = searchWords
+            let inTitle = stories.filter { story in words.allSatisfy { story.title.localizedStandardContains($0) } }
+            let titleIDs = Set(inTitle.map(\.id))
+            let elsewhere = stories.filter { !titleIDs.contains($0.id) }
+            return [("", inTitle), ("Matching author or summary", elsewhere)].filter { !$0.stories.isEmpty }
+        }
+        switch sort {
+        case .length:
+            return [("", stories)]
+        case .title:
+            var groups: [(title: String, stories: [Story])] = []
+            for story in stories {
+                let letter = Self.indexLetter(story.title)
+                if groups.last?.title == letter { groups[groups.count - 1].stories.append(story) }
+                else { groups.append((letter, [story])) }
+            }
+            return groups
+        case .rating:
+            return ([Rating.three, .two, .one] as [Rating?] + [nil]).compactMap { rating in
+                let matching = stories.filter { $0.rating == rating }
+                return matching.isEmpty ? nil : (rating?.label ?? "Unrated", matching)
+            }
+        }
+    }
+
+    private static func indexLetter(_ title: String) -> String {
+        let first = title.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil)
+            .uppercased().first { !$0.isWhitespace }
+        guard let first, first.isASCII, first.isLetter else { return "#" }
+        return String(first)
+    }
+
+    var body: some View {
+        List(selection: $selection) {
+            ForEach(groups, id: \.title) { group in
+                Section {
+                    ForEach(group.stories) { StoryRow(story: $0).tag($0.id) }
+                } header: {
+                    groupHeader(group.title)
+                }
+            }
+        }
+        .contextMenu(forSelectionType: Int.self) { ids in
+            if !ids.isEmpty {
+                Button(ids.count == 1 ? "Open on fanfiction.net" : "Open \(ids.count) Stories on fanfiction.net") { open(ids) }
+                Button(ids.count == 1 ? "Copy Link" : "Copy Links") { copyLinks(ids) }
+            }
+        } primaryAction: { open($0) }
+        .overlay { emptyState }
+        // No window title: the controls sit on the left, the story count in the middle,
+        // and the search box in the top-right corner.
+        .toolbar(removing: .title)
+        .toolbar {
+            ToolbarItem {
+                Picker("Sort", selection: $sort) {
+                    ForEach(ReadSort.allCases) { option in
+                        sortIcon(option).tag(option)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .help("Sort")
+            }
+            ToolbarItem {
+                Menu {
+                    Picker("Filter by Rating", selection: $minimumStars) {
+                        Text("All").tag(0)
+                        Label("3 Stars", systemImage: "star.fill").tag(3)
+                        Label("2 or 3 Stars", systemImage: "star.leadinghalf.filled").tag(2)
+                        Label("Any Rating", systemImage: "star").tag(1)
+                    }
+                    .pickerStyle(.inline)
+                } label: {
+                    Text(filterLabel)
+                }
+                .fixedSize()
+                .help("Filter by rating")
+            }
+            // The count is centred in the space between, as plain text on the bar
+            // rather than in a glass bubble like a control.
+            ToolbarSpacer(.flexible)
+            ToolbarItem { storyCount }
+                .sharedBackgroundVisibility(.hidden)
+            ToolbarSpacer(.flexible)
+            ToolbarItem {
+                SearchField(text: $search, prompt: "Search")
+                    .frame(width: 160)
+            }
+            ToolbarSpacer(.fixed)
+            ToolbarItem {
+                Button {
+                    Task { await library.syncNow() }
+                } label: {
+                    if library.isSyncing {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Label { Text("Sync from iPad") } icon: { Image(nsImage: Self.syncIcon) }
+                    }
+                }
+                .disabled(library.connected == nil || library.isSyncing)
+                .help("Sync with iPad")
+            }
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) { statusBar }
+        .alert("Sync Problem", isPresented: Binding(
+            get: { library.errorMessage != nil }, set: { if !$0 { library.errorMessage = nil } })
+        ) {} message: { Text(library.errorMessage ?? "") }
+    }
+
+    @ViewBuilder
+    private func groupHeader(_ title: String) -> some View {
+        if title.isEmpty {
+            EmptyView()
+        } else if sort == .rating && !isSearching {
+            RatingIcon(rating: Rating.allCases.first { $0.label == title })
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(title)
+        } else {
+            Text(title)
+        }
+    }
+
+    @ViewBuilder
+    private var emptyState: some View {
+        if shown.isEmpty {
+            if !search.isEmpty {
+                ContentUnavailableView.search(text: search)
+            } else if library.readStories.isEmpty {
+                ContentUnavailableView("No Stories Yet", systemImage: "ipad.and.arrow.forward",
+                                       description: Text("Plug your iPad into this Mac with a cable, and your Read stories are copied from FanFic."))
+            } else {
+                ContentUnavailableView("No Stories with That Rating", systemImage: "star",
+                                       description: Text("Choose All from the rating menu to see every story."))
+            }
+        }
+    }
+
+    /// The star is drawn a little smaller than the others, and title sort reads "abc".
+    @ViewBuilder
+    private func sortIcon(_ option: ReadSort) -> some View {
+        switch option {
+        case .rating:
+            Image(nsImage: Self.smallStar).accessibilityLabel(option.label)
+        case .title:
+            Text("abc").accessibilityLabel(option.label)
+        case .length:
+            Image(systemName: option.icon).accessibilityLabel(option.label)
+        }
+    }
+
+    /// The star outline drawn at a smaller point size than the other sort icons.
+    private static let smallStar: NSImage = {
+        let image = NSImage(systemSymbolName: "star", accessibilityDescription: "Sort by Rating")!
+        return image.withSymbolConfiguration(.init(pointSize: 10, weight: .regular)) ?? image
+    }()
+
+    /// The sync button's icon, drawn smaller than a standard toolbar icon.
+    private static let syncIcon: NSImage = {
+        let image = NSImage(systemSymbolName: "ipad.and.arrow.forward", accessibilityDescription: "Sync from iPad")!
+        return image.withSymbolConfiguration(.init(pointSize: 14, weight: .regular)) ?? image
+    }()
+
+    /// Short, so the filter button stays narrow: All, ★3, ★2+ or ★1+.
+    private var filterLabel: String {
+        switch minimumStars {
+        case 0: "All"
+        case 3: "★3"
+        default: "★\(minimumStars)+"
+        }
+    }
+
+    private var storyCount: some View {
+        Text(subtitle)
+            .foregroundStyle(.secondary)
+            .allowsHitTesting(false)
+    }
+
+    private var subtitle: String {
+        let count = library.readStories.count
+        return count == 1 ? "1 story" : "\(count) stories"
+    }
+
+    private var statusBar: some View {
+        HStack(spacing: 6) {
+            Circle()
+                .fill(library.connected == nil ? Color.secondary.opacity(0.4) : Color.green)
+                .frame(width: 8, height: 8)
+            Text(status)
+            Spacer()
+        }
+        .font(.callout)
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .background(.bar)
+    }
+
+    private var status: String {
+        if library.isSyncing { return "Copying stories from \(library.connected?.name ?? "iPad")…" }
+        var parts: [String] = []
+        parts.append(library.connected.map { "\($0.name) is connected" } ?? "No iPad connected")
+        if let date = library.lastSync {
+            let when = date.formatted(.relative(presentation: .named))
+            parts.append("last synced \(when)" + (library.lastSyncDevice.map { " from \($0)" } ?? ""))
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    private func stories(_ ids: Set<Int>) -> [Story] {
+        library.readStories.filter { ids.contains($0.id) }
+    }
+
+    private func open(_ ids: Set<Int>) {
+        for story in stories(ids) { NSWorkspace.shared.open(story.link.url(chapter: 1)) }
+    }
+
+    private func copyLinks(_ ids: Set<Int>) {
+        let links = stories(ids).map { $0.link.url(chapter: 1).absoluteString }.joined(separator: "\n")
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(links, forType: .string)
+    }
+}
+
+struct StoryRow: View {
+    let story: Story
+
+    var body: some View {
+        HStack(alignment: .top) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(story.title).font(.title3.bold())
+                if !story.author.isEmpty { Text("by \(story.author)").foregroundStyle(.secondary) }
+                if !story.summary.isEmpty { Text(story.summary) }
+                if !story.details.isEmpty {
+                    Text(story.details).font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            Spacer()
+            if let rating = story.rating {
+                RatingIcon(rating: rating)
+                    .foregroundStyle(.secondary)
+                    .accessibilityLabel(rating.label)
+            }
+        }
+        .padding(.vertical, 6)
+    }
+}
+
+/// Three stars, filled up to the rating; no rating shows three empty stars.
+struct RatingIcon: View {
+    let rating: Rating?
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(1...3, id: \.self) { star in
+                Image(systemName: star <= (rating?.stars ?? 0) ? "star.fill" : "star")
+            }
+        }
+    }
+}
+
+/// The standard Mac search field, sized by its frame, so it can sit in the toolbar
+/// to the left of the sync button.
+struct SearchField: NSViewRepresentable {
+    @Binding var text: String
+    let prompt: String
+
+    func makeNSView(context: Context) -> NSSearchField {
+        let field = NSSearchField()
+        field.placeholderString = prompt
+        field.sendsSearchStringImmediately = true
+        field.delegate = context.coordinator
+        return field
+    }
+
+    func updateNSView(_ field: NSSearchField, context: Context) {
+        if field.stringValue != text { field.stringValue = text }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(text: $text) }
+
+    final class Coordinator: NSObject, NSSearchFieldDelegate {
+        let text: Binding<String>
+        init(text: Binding<String>) { self.text = text }
+        func controlTextDidChange(_ note: Notification) {
+            if let field = note.object as? NSSearchField { text.wrappedValue = field.stringValue }
+        }
+        func searchFieldDidEndSearching(_ field: NSSearchField) { text.wrappedValue = "" }
+    }
+}
