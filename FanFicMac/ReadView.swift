@@ -1,6 +1,13 @@
 import AppKit
 import SwiftUI
 
+/// Which list the window shows.
+enum LibraryPage: String, CaseIterable, Identifiable {
+    case read, bestOf
+    var id: String { rawValue }
+    var title: String { self == .read ? "Read" : "Best of" }
+}
+
 /// How the Read list is sorted.
 enum ReadSort: String, CaseIterable, Identifiable {
     case rating, title, length
@@ -21,10 +28,14 @@ enum ReadSort: String, CaseIterable, Identifiable {
     }
 }
 
-/// The iPad's Read page: every story read, sorted and searchable. A story opens
-/// on fanfiction.net in the web browser.
+/// The window's two pages. Read is the iPad's Read page: every story read, sorted and
+/// searchable. Best of lists the site's most popular stories. A story opens on
+/// fanfiction.net in the web browser.
 struct ReadView: View {
     @Environment(MacLibrary.self) private var library
+    @Environment(BestOfLibrary.self) private var bestOf
+    @AppStorage("libraryPage") private var page = LibraryPage.read
+    @AppStorage("bestOfList") private var bestOfList = BestOfList.allTime
     @State private var search = ""
     @State private var selection: Set<Int> = []
     @AppStorage("readSort") private var sort = ReadSort.rating
@@ -98,61 +109,91 @@ struct ReadView: View {
     }
 
     var body: some View {
-        List(selection: $selection) {
-            ForEach(groups, id: \.title) { group in
-                Section {
-                    ForEach(group.stories) { StoryRow(story: $0).tag($0.id) }
-                } header: {
-                    groupHeader(group.title)
-                }
+        Group {
+            switch page {
+            case .read: readList
+            case .bestOf: bestOfPage
             }
         }
-        .contextMenu(forSelectionType: Int.self) { ids in
-            if !ids.isEmpty {
-                Button(ids.count == 1 ? "Open on fanfiction.net" : "Open \(ids.count) Stories on fanfiction.net") { open(ids) }
-                Button(ids.count == 1 ? "Copy Link" : "Copy Links") { copyLinks(ids) }
-            }
-        } primaryAction: { open($0) }
-        .overlay { emptyState }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onChange(of: page) { selection = [] }
+        .onChange(of: bestOfList) { selection = [] }
         // No window title: the controls sit on the left, the story count in the middle,
         // and the search box in the top-right corner.
         .toolbar(removing: .title)
         .toolbar {
             ToolbarItem {
-                Picker("Sort", selection: $sort) {
-                    ForEach(ReadSort.allCases) { option in
-                        sortIcon(option).tag(option)
-                    }
+                Picker("Show", selection: $page) {
+                    ForEach(LibraryPage.allCases) { Text($0.title).tag($0) }
                 }
                 .pickerStyle(.segmented)
-                .help("Sort")
+                .help("Show Read or Best of")
             }
-            ToolbarItem {
-                Menu {
-                    Picker("Filter by Rating", selection: $minimumStars) {
-                        Text("All").tag(0)
-                        Label("3 Stars", systemImage: "star.fill").tag(3)
-                        Label("2 or 3 Stars", systemImage: "star.leadinghalf.filled").tag(2)
-                        Label("Any Rating", systemImage: "star").tag(1)
+            if page == .read {
+                ToolbarSpacer(.fixed)
+                ToolbarItem {
+                    Picker("Sort", selection: $sort) {
+                        ForEach(ReadSort.allCases) { option in
+                            sortIcon(option).tag(option)
+                        }
                     }
-                    .pickerStyle(.inline)
-                } label: {
-                    Text(filterLabel)
+                    .pickerStyle(.segmented)
+                    .help("Sort")
                 }
-                .fixedSize()
-                .help("Filter by rating")
+                ToolbarItem {
+                    Menu {
+                        Picker("Filter by Rating", selection: $minimumStars) {
+                            Text("All").tag(0)
+                            Label("3 Stars", systemImage: "star.fill").tag(3)
+                            Label("2 or 3 Stars", systemImage: "star.leadinghalf.filled").tag(2)
+                            Label("Any Rating", systemImage: "star").tag(1)
+                        }
+                        .pickerStyle(.inline)
+                    } label: {
+                        Text(filterLabel)
+                    }
+                    .fixedSize()
+                    .help("Filter by rating")
+                }
+            }
+            if page == .bestOf {
+                ToolbarSpacer(.fixed)
+                ToolbarItem {
+                    Picker("Best of", selection: $bestOfList) {
+                        ForEach(BestOfList.allCases) { Text($0.title).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                }
             }
             // The count is centred in the space between, as plain text on the bar
             // rather than in a glass bubble like a control.
             ToolbarSpacer(.flexible)
-            ToolbarItem { storyCount }
-                .sharedBackgroundVisibility(.hidden)
-            ToolbarSpacer(.flexible)
-            ToolbarItem {
-                SearchField(text: $search, prompt: "Search")
-                    .frame(width: 160)
+            if page == .read {
+                ToolbarItem { storyCount }
+                    .sharedBackgroundVisibility(.hidden)
+                ToolbarSpacer(.flexible)
+                ToolbarItem {
+                    SearchField(text: $search, prompt: "Search")
+                        .frame(width: 160)
+                }
+                ToolbarSpacer(.fixed)
             }
-            ToolbarSpacer(.fixed)
+            if page == .bestOf {
+                ToolbarItem {
+                    Button {
+                        bestOf.refresh(bestOfList)
+                    } label: {
+                        if bestOf.pageLoading(bestOfList) != nil {
+                            ProgressView().controlSize(.small)
+                        } else {
+                            Label("Refresh", systemImage: "arrow.clockwise")
+                        }
+                    }
+                    .disabled(bestOf.pageLoading(bestOfList) != nil)
+                    .help("Refresh \(bestOfList.title) from fanfiction.net")
+                }
+                ToolbarSpacer(.fixed)
+            }
             ToolbarItem {
                 Button {
                     Task { await library.syncNow() }
@@ -171,6 +212,95 @@ struct ReadView: View {
         .alert("Sync Problem", isPresented: Binding(
             get: { library.errorMessage != nil }, set: { if !$0 { library.errorMessage = nil } })
         ) {} message: { Text(library.errorMessage ?? "") }
+    }
+
+    private var readList: some View {
+        List(selection: $selection) {
+            ForEach(groups, id: \.title) { group in
+                Section {
+                    ForEach(group.stories) { StoryRow(story: $0).tag($0.id) }
+                } header: {
+                    groupHeader(group.title)
+                }
+            }
+        }
+        .contextMenu(forSelectionType: Int.self) { storyMenu($0) } primaryAction: { open($0) }
+        .overlay { emptyState }
+    }
+
+    /// The chosen Best of list, in fanfiction.net's order, with the person's own ratings.
+    private var bestOfStories: [Story] {
+        let ratings = Dictionary(library.stories.map { ($0.id, $0.rating) }, uniquingKeysWith: { first, _ in first })
+        return bestOf.stories(bestOfList).map { story in
+            var story = story
+            story.rating = ratings[story.id] ?? nil
+            return story
+        }
+    }
+
+    private var bestOfPage: some View {
+        let stories = bestOfStories
+        return List(selection: $selection) {
+            if !stories.isEmpty { bestOfProblem }
+            ForEach(stories) { StoryRow(story: $0).tag($0.id) }
+            if !stories.isEmpty { bestOfProgress }
+        }
+        .id(bestOfList) // Each list starts at its top.
+        .contextMenu(forSelectionType: Int.self) { storyMenu($0) } primaryAction: { open($0) }
+        .overlay {
+            if stories.isEmpty {
+                if let problem = bestOf.failures[bestOfList] {
+                    ContentUnavailableView {
+                        Label("Couldn't Load Stories", systemImage: "wifi.exclamationmark")
+                    } description: {
+                        Text(problem)
+                    } actions: {
+                        Button("Try Again") { bestOf.loadIfNeeded(bestOfList) }
+                    }
+                } else {
+                    ProgressView("Loading from fanfiction.net…")
+                }
+            }
+        }
+        .task(id: bestOfList) { bestOf.loadIfNeeded(bestOfList) }
+        .sheet(isPresented: .constant(bestOf.needsPerson)) { BestOfWebSheet() }
+    }
+
+    /// Below the stories so far, while the list's other pages load.
+    @ViewBuilder
+    private var bestOfProgress: some View {
+        if let page = bestOf.pageLoading(bestOfList) {
+            HStack(spacing: 8) {
+                ProgressView().controlSize(.small)
+                Text("Loading page \(page) of \(BestOfLibrary.pagesPerList)")
+            }
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 8)
+            .selectionDisabled()
+        }
+    }
+
+    /// Above the stories, when the rest of the list or a refresh didn't load.
+    @ViewBuilder
+    private var bestOfProblem: some View {
+        if let problem = bestOf.failures[bestOfList] {
+            HStack(spacing: 8) {
+                Text(problem).foregroundStyle(.secondary)
+                Button("Try Again") { bestOf.loadIfNeeded(bestOfList) }
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 8)
+            .selectionDisabled()
+        }
+    }
+
+    @ViewBuilder
+    private func storyMenu(_ ids: Set<Int>) -> some View {
+        if !ids.isEmpty {
+            Button(ids.count == 1 ? "Open on fanfiction.net" : "Open \(ids.count) Stories on fanfiction.net") { open(ids) }
+            Button(ids.count == 1 ? "Copy Link" : "Copy Links") { copyLinks(ids) }
+        }
     }
 
     @ViewBuilder
@@ -273,7 +403,7 @@ struct ReadView: View {
     }
 
     private func stories(_ ids: Set<Int>) -> [Story] {
-        library.readStories.filter { ids.contains($0.id) }
+        (page == .read ? library.readStories : bestOf.stories(bestOfList)).filter { ids.contains($0.id) }
     }
 
     private func open(_ ids: Set<Int>) {
