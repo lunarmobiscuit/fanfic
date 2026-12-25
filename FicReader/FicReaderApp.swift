@@ -27,7 +27,10 @@ struct FicReaderApp: App {
 /// while others download, and brings it forward when it needs attention.
 struct RootView: View {
     @Environment(Downloader.self) private var downloader
+    @Environment(Library.self) private var library
     @Environment(\.scenePhase) private var scenePhase
+    /// What came of a file the Mac app sent, shown until dismissed.
+    @State private var importMessage: String?
 
     var body: some View {
         ZStack {
@@ -44,6 +47,16 @@ struct RootView: View {
         .onChange(of: scenePhase, initial: true) { _, phase in
             if phase == .active { downloader.startDetails() }
         }
+        // The Mac app can send a library file at any time while this app is open.
+        .task(id: scenePhase) {
+            while scenePhase == .active, !Task.isCancelled {
+                if let result = library.importFromMac() { importMessage = result.summary }
+                try? await Task.sleep(for: .seconds(2))
+            }
+        }
+        .alert("Loaded from Your Mac", isPresented: Binding(
+            get: { importMessage != nil }, set: { if !$0 { importMessage = nil } })
+        ) {} message: { Text(importMessage ?? "") }
     }
 }
 

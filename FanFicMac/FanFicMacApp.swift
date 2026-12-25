@@ -17,9 +17,7 @@ struct FanFicMacApp: App {
         .commands {
             CommandGroup(replacing: .newItem) {}
             CommandGroup(after: .newItem) {
-                Button("Sync from iPad") { Task { await library.syncNow() } }
-                    .keyboardShortcut("r")
-                    .disabled(library.connected == nil || library.isSyncing)
+                LibraryMenuItems(library: library)
             }
         }
     }

@@ -196,8 +196,8 @@ struct ReadView: View {
                 ToolbarSpacer(.fixed)
             }
             ToolbarItem {
-                Button {
-                    Task { await library.syncNow() }
+                Menu {
+                    LibraryMenuItems(library: library)
                 } label: {
                     if library.isSyncing {
                         ProgressView().controlSize(.small)
@@ -205,14 +205,17 @@ struct ReadView: View {
                         Label { Text("Sync from iPad") } icon: { Image(nsImage: Self.syncIcon) }
                     }
                 }
-                .disabled(library.connected == nil || library.isSyncing)
-                .help("Sync with iPad")
+                .fixedSize()
+                .help("Sync, save or load your library")
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) { statusBar }
-        .alert("Sync Problem", isPresented: Binding(
+        .alert("Problem", isPresented: Binding(
             get: { library.errorMessage != nil }, set: { if !$0 { library.errorMessage = nil } })
         ) {} message: { Text(library.errorMessage ?? "") }
+        .alert("Load", isPresented: Binding(
+            get: { library.loadMessage != nil }, set: { if !$0 { library.loadMessage = nil } })
+        ) {} message: { Text(library.loadMessage ?? "") }
     }
 
     private var readList: some View {
@@ -404,6 +407,7 @@ struct ReadView: View {
     }
 
     private var status: String {
+        if library.isSending { return "Loading stories onto \(library.connected?.name ?? "iPad")…" }
         if library.isSyncing { return "Copying stories from \(library.connected?.name ?? "iPad")…" }
         var parts: [String] = []
         parts.append(library.connected.map { "\($0.name) is connected" } ?? "No iPad connected")

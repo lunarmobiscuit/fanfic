@@ -10,8 +10,14 @@ final class MacLibrary {
     /// Best of stories marked Not Interested on the iPad.
     private(set) var notInterested: Set<Int> = []
     private(set) var connected: iPadSync.Device?
+    /// True while anything is being copied to or from the iPad.
     private(set) var isSyncing = false
+    private(set) var isSending = false
     var errorMessage: String?
+    /// What came of a Load, shown until dismissed.
+    var loadMessage: String?
+    /// Story folders that couldn't be read, so a saved file is never silently short.
+    private var unreadable = 0
     private(set) var lastSync: Date?
     private(set) var lastSyncDevice: String?
 
@@ -54,11 +60,57 @@ final class MacLibrary {
         }
     }
 
-    func syncNow() async {
-        if let connected { await sync(connected) }
+    /// Returns whether the Mac now has a fresh copy.
+    @discardableResult
+    func syncNow() async -> Bool {
+        guard let connected, !isSyncing else { return false }
+        return await sync(connected)
     }
 
-    private func sync(_ device: iPadSync.Device) async {
+    /// Saves the Mac's copy of the Reading and Read lists as one file.
+    func save(to url: URL) {
+        guard unreadable == 0 else {
+            errorMessage = "\(unreadable) of your stories couldn't be read, so nothing was saved. Sync with your iPad, then try again."
+            return
+        }
+        do { try LibraryFile(stories: stories, notInterested: notInterested).encoded().write(to: url, options: .atomic) }
+        catch { errorMessage = "The file couldn't be saved. \(error.localizedDescription)" }
+    }
+
+    /// Sends a saved file to the iPad app, which merges it with its own stories, then syncs.
+    func sendToiPad(_ url: URL) async {
+        guard let device = connected, !isSyncing else { return }
+        isSyncing = true
+        isSending = true
+        var result: ImportResult?
+        do {
+            defer { isSyncing = false; isSending = false }
+            var file = try LibraryFile(data: Data(contentsOf: url))
+            let id = UUID().uuidString
+            file.importID = id
+            let copy = FileManager.default.temporaryDirectory.appending(path: "fanfic-load-\(id).json")
+            defer { try? FileManager.default.removeItem(at: copy) }
+            try file.encoded().write(to: copy)
+            try await iPadSync.send(copy, to: device)
+            // The iPad app answers within a few seconds if it could be opened.
+            for _ in 0..<8 where result == nil {
+                try? await Task.sleep(for: .seconds(2))
+                if let answer = await iPadSync.importResult(from: device), answer.importID == id { result = answer }
+            }
+        } catch {
+            errorMessage = "The file couldn't be loaded. \(error.localizedDescription)"
+            return
+        }
+        if let result {
+            await sync(device)
+            loadMessage = result.summary
+        } else {
+            loadMessage = "The file is on \(device.name). Unlock it and open FanFic there to finish, then choose Sync."
+        }
+    }
+
+    @discardableResult
+    private func sync(_ device: iPadSync.Device) async -> Bool {
         isSyncing = true
         defer { isSyncing = false }
         syncedThisConnection.insert(device.id)
@@ -78,8 +130,10 @@ final class MacLibrary {
             UserDefaults.standard.set(lastSync, forKey: "lastSync")
             UserDefaults.standard.set(device.name, forKey: "lastSyncDevice")
             load()
+            return true
         } catch {
             errorMessage = "Couldn't copy stories from \(device.name). \(error.localizedDescription)"
+            return false
         }
     }
 
@@ -100,14 +154,20 @@ final class MacLibrary {
 
     private func load() {
         var loaded: [Story] = []
+        unreadable = 0
         let folders = (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
         for folder in folders where Int(folder.lastPathComponent) != nil {
             if let data = try? Data(contentsOf: folder.appending(path: "story.json")),
                let story = try? JSONDecoder().decode(Story.self, from: data) {
                 loaded.append(story)
+            } else {
+                unreadable += 1
             }
         }
-        stories = loaded
+        // The iPad's order, so a saved file keeps it.
+        let order = (try? JSONDecoder().decode([Int].self, from: Data(contentsOf: root.appending(path: "order.json")))) ?? []
+        let places = Dictionary(order.enumerated().map { ($0.element, $0.offset) }, uniquingKeysWith: min)
+        stories = loaded.sorted { (places[$0.id] ?? .max, $0.id) < (places[$1.id] ?? .max, $1.id) }
         let marked = try? Data(contentsOf: root.appending(path: "notInterested.json"))
         notInterested = marked.flatMap { try? JSONDecoder().decode(Set<Int>.self, from: $0) } ?? []
     }

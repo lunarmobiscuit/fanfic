@@ -21,7 +21,8 @@ enum iPadSync {
     }
 
     static let appID = "com.luni.FicReader"
-    static let storiesPath = "Library/Application Support/Stories"
+    static let supportPath = "Library/Application Support"
+    static let storiesPath = supportPath + "/Stories"
 
     /// Xcode's devicectl, wherever Xcode is.
     static var tool: URL? {
@@ -61,6 +62,25 @@ enum iPadSync {
             throw error
         }
         return stories
+    }
+
+    /// Leaves a library file for the iPad app to merge, then opens the app so it does. Opening
+    /// it fails if the iPad is locked; the file then waits until the app is next opened.
+    static func send(_ file: URL, to device: Device) async throws {
+        try await run(["device", "copy", "to", "--quiet", "--device", device.id,
+                       "--domain-type", "appDataContainer", "--domain-identifier", appID,
+                       "--source", file.path, "--destination", supportPath + "/" + ImportResult.importName])
+        try? await run(["device", "process", "launch", "--quiet", "--device", device.id, appID])
+    }
+
+    /// What the iPad app last left as the result of a file, if anything.
+    static func importResult(from device: Device) async -> ImportResult? {
+        let copy = FileManager.default.temporaryDirectory.appending(path: "fanfic-result-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: copy) }
+        try? await run(["device", "copy", "from", "--quiet", "--device", device.id,
+                        "--domain-type", "appDataContainer", "--domain-identifier", appID,
+                        "--source", supportPath + "/" + ImportResult.resultName, "--destination", copy.path])
+        return (try? Data(contentsOf: copy)).flatMap { try? JSONDecoder().decode(ImportResult.self, from: $0) }
     }
 
     /// Runs devicectl off the main thread and throws its message if it fails.

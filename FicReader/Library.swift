@@ -12,6 +12,9 @@ final class Library {
     private(set) var notInterested: Set<Int> = []
     var errorMessage: String?
     private let root: URL
+    /// Where the Mac app leaves a file to merge.
+    var importFolder: URL { root.deletingLastPathComponent() }
+    @ObservationIgnored var importAttempts = 0
 
     init(root: URL = URL.applicationSupportDirectory.appending(path: "Stories")) {
         self.root = root
@@ -182,6 +185,9 @@ final class Library {
         try FileManager.default.createDirectory(at: folder(story.id), withIntermediateDirectories: true)
         try JSONEncoder().encode(story).write(to: folder(story.id).appending(path: "story.json"), options: .atomic)
     }
+
+    /// Saves a story merged from a file. One that's new goes to the bottom.
+    func importStory(_ story: Story) throws { try store(story) }
 
     private func store(_ story: Story) throws {
         try write(story)
