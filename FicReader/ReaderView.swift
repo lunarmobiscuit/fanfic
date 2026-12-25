@@ -249,7 +249,7 @@ struct ChapterPageView: UIViewRepresentable {
     let onMove: (Double) -> Void
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(css: css, position: start, onTap: onTap, onDrag: onDrag, onPinch: onPinch, onMove: onMove)
+        Coordinator(html: html, css: css, position: start, onTap: onTap, onDrag: onDrag, onPinch: onPinch, onMove: onMove)
     }
 
     func makeUIView(context: Context) -> WKWebView {
@@ -275,12 +275,7 @@ struct ChapterPageView: UIViewRepresentable {
                                              action: #selector(Coordinator.pinched(_:)))
         pinch.delegate = context.coordinator
         view.addGestureRecognizer(pinch)
-        view.loadHTMLString("""
-            <!DOCTYPE html><html><head><meta charset="utf-8">
-            <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
-            <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
-            <style id="look">\(css)</style></head><body>\(html)</body></html>
-            """, baseURL: nil)
+        context.coordinator.load(view)
         return view
     }
 
@@ -301,12 +296,14 @@ struct ChapterPageView: UIViewRepresentable {
         var onPinch: () -> Void
         private var pinchHandled = false
         var onMove: (Double) -> Void
+        private let html: String
         private var css: String
         private var position: Double
         private var isLoaded = false
 
-        init(css: String, position: Double, onTap: @escaping (CGPoint) -> Void,
+        init(html: String, css: String, position: Double, onTap: @escaping (CGPoint) -> Void,
              onDrag: @escaping (PageDrag) -> Void, onPinch: @escaping () -> Void, onMove: @escaping (Double) -> Void) {
+            self.html = html
             self.css = css
             self.position = position
             self.onTap = onTap
@@ -382,6 +379,21 @@ struct ChapterPageView: UIViewRepresentable {
             self.css = css
             if isLoaded { restyle(view) }
         }
+
+        /// Shows the chapter. Its place in the text is restored once it has loaded.
+        func load(_ view: WKWebView) {
+            isLoaded = false
+            view.loadHTMLString("""
+                <!DOCTYPE html><html><head><meta charset="utf-8">
+                <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+                <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+                <style id="look">\(css)</style></head><body>\(html)</body></html>
+                """, baseURL: nil)
+        }
+
+        /// iOS may shut down the process that draws the page while the iPad sleeps, to free
+        /// memory. That leaves the page blank, so load it again at the same place.
+        func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { load(webView) }
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             isLoaded = true
