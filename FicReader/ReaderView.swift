@@ -211,11 +211,13 @@ struct ReaderView: View {
         .frame(minWidth: 380, minHeight: 520)
     }
 
+    /// The half screen of blank space at the end (50vh) lets the last lines scroll up to the
+    /// middle of the screen. Coordinator.blankSpace leaves it out of the reading place.
     private var css: String {
         """
         html { background: #fff; color: #000; -webkit-text-size-adjust: none; }
         body { font: \(settings.size)px/1.6 \(settings.font.css);
-               max-width: 38em; margin: 0 auto; padding: 32px 28px 96px; overflow-wrap: break-word; }
+               max-width: 38em; margin: 0 auto; padding: 32px 28px 50vh; overflow-wrap: break-word; }
         header { border-bottom: 1px solid rgba(128, 128, 128, .4); margin: 0 0 1.8em; padding: 0 0 1.2em; }
         header h1 { font-size: 1.8em; line-height: 1.2; margin: 0 0 .4em; }
         p { margin: 0 0 1em; }
@@ -400,13 +402,20 @@ struct ChapterPageView: UIViewRepresentable {
             restyle(webView)
         }
 
+        /// How much of the half screen at the end of a chapter the reading place leaves out. It
+        /// is a fraction of the page as if that ended in a 96-point margin, as it once did, so
+        /// places saved before the blank space was added still match the text.
+        private static func blankSpace(screen height: Double) -> Double { max(height / 2 - 96, 0) }
+
         /// Applies the current look and returns to the same place in the text.
         private func restyle(_ view: WKWebView) {
             view.callAsyncJavaScript("""
                 document.getElementById('look').textContent = css;
                 const page = document.documentElement;
-                window.scrollTo(0, position * (page.scrollHeight - window.innerHeight));
-                """, arguments: ["css": css, "position": position], in: nil, in: .defaultClient)
+                window.scrollTo(0, position * Math.max(page.scrollHeight - window.innerHeight - blank, 0));
+                """, arguments: ["css": css, "position": position,
+                                 "blank": Self.blankSpace(screen: view.scrollView.bounds.height)],
+                                     in: nil, in: .defaultClient)
         }
 
         func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) { record(scrollView) }
@@ -417,6 +426,7 @@ struct ChapterPageView: UIViewRepresentable {
 
         private func record(_ scrollView: UIScrollView) {
             let distance = scrollView.contentSize.height - scrollView.bounds.height
+                - Self.blankSpace(screen: scrollView.bounds.height)
             guard isLoaded, distance > 0 else { return }
             position = min(max(scrollView.contentOffset.y / distance, 0), 1)
             onMove(position)
