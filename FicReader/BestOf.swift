@@ -1,5 +1,4 @@
 import Observation
-import SwiftUI
 import WebKit
 
 /// The lists on the Best of page, each a filter on fanfiction.net's Harry Potter stories.
@@ -51,14 +50,12 @@ final class BestOfLibrary: NSObject {
     /// Shows the web page, when fanfiction.net is asking the person something.
     private(set) var needsPerson = false
 
-    /// fanfiction.net's terms only allow readers that request pages no faster than a
-    /// person could. Please don't shorten this.
-    private let secondsBetweenPages = 10.0...16.0
-    @ObservationIgnored private var nextRequestAt = Date.distantPast
-
     /// Made on first use, not as the app starts.
     @ObservationIgnored lazy var webView: WKWebView = {
-        let view = WKWebView(frame: CGRect(x: 0, y: 0, width: 900, height: 700))
+        let configuration = WKWebViewConfiguration()
+        // The script reads the site's full pages, not the ones made for phones.
+        configuration.defaultWebpagePreferences.preferredContentMode = .desktop
+        let view = WKWebView(frame: CGRect(x: 0, y: 0, width: 900, height: 700), configuration: configuration)
         view.navigationDelegate = self
         return view
     }()
@@ -125,11 +122,11 @@ final class BestOfLibrary: NSObject {
         while let list = queue.first, var draft = drafts[list] {
             do {
                 // A list's first page loads as soon as the person opens it; later pages wait.
-                if draft.pages > 0, nextRequestAt > Date() {
+                if draft.pages > 0, RequestPace.nextRequestAt > Date() {
                     try await Task.sleep(for: .seconds(0.5))
                     continue // The person may have chosen another list meanwhile.
                 }
-                nextRequestAt = Date().addingTimeInterval(.random(in: secondsBetweenPages))
+                RequestPace.noteRequest()
                 let found = try await read(list.address(page: draft.pages + 1))
                 needsPerson = false
                 // A story can move to the next page between requests.
@@ -230,28 +227,12 @@ extension BestOfLibrary: WKNavigationDelegate {
     }
 }
 
-/// fanfiction.net's own page, shown while it's asking the person something.
-struct BestOfWebSheet: View {
-    @Environment(BestOfLibrary.self) private var bestOf
-
-    var body: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Text("fanfiction.net needs you. This closes by itself once the stories appear.")
-                Spacer()
-                Button("Cancel", role: .cancel) { bestOf.cancel() }
-                    .keyboardShortcut(.cancelAction)
-            }
-            .padding(12)
-            WebPage(view: bestOf.webView)
-        }
-        .frame(width: 900, height: 700)
-        .interactiveDismissDisabled()
-    }
-
-    private struct WebPage: NSViewRepresentable {
-        let view: WKWebView
-        func makeNSView(context: Context) -> WKWebView { view }
-        func updateNSView(_ view: WKWebView, context: Context) {}
-    }
+/// When the next page may be requested. fanfiction.net's terms only allow readers that
+/// request pages no faster than a person could, so everything that loads several pages
+/// shares this. Please don't shorten it.
+@MainActor
+enum RequestPace {
+    private static let seconds = 10.0...16.0
+    private(set) static var nextRequestAt = Date.distantPast
+    static func noteRequest() { nextRequestAt = Date().addingTimeInterval(.random(in: seconds)) }
 }

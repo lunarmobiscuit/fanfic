@@ -14,11 +14,14 @@ struct ReaderView: View {
     /// How far the page is pulled sideways while it follows a swipe in clean mode.
     @State private var slide: CGFloat = 0
     private var settings = TextSettings()
+    /// Highlighted on the Reading page.
+    @AppStorage("lastReadStory") private var lastReadStory = 0
 
     var body: some View {
         if let story = library.story(storyID) {
             let number = chapter ?? story.lastChapter
             content(story, number)
+                .onAppear { lastReadStory = storyID }
                 .navigationTitle(story.title)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar(isClean ? .hidden : .visible, for: .navigationBar, .bottomBar)

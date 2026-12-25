@@ -8,11 +8,17 @@
 
 /* Begin PBXBuildFile section */
 		B10000000000000000000011 /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000010 /* Models.swift */; };
+		B10000000000000000000013 /* BestOf.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000012 /* BestOf.swift */; };
+		B10000000000000000000015 /* bestof.js in Resources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000014 /* bestof.js */; };
+		B10000000000000000000017 /* RatingIcon.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000016 /* RatingIcon.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
 		B10000000000000000000001 /* FanFic.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = FanFic.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		B10000000000000000000010 /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FicReader/Models.swift; sourceTree = "<group>"; };
+		B10000000000000000000012 /* BestOf.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FicReader/BestOf.swift; sourceTree = "<group>"; };
+		B10000000000000000000016 /* RatingIcon.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FicReader/RatingIcon.swift; sourceTree = "<group>"; };
+		B10000000000000000000014 /* bestof.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = FicReader/bestof.js; sourceTree = "<group>"; };
 		A10000000000000000000001 /* FicReader.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = FicReader.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
@@ -53,6 +59,9 @@
 				A10000000000000000000002 /* FicReader */,
 				B10000000000000000000002 /* FanFicMac */,
 				B10000000000000000000010 /* Models.swift */,
+				B10000000000000000000012 /* BestOf.swift */,
+				B10000000000000000000014 /* bestof.js */,
+				B10000000000000000000016 /* RatingIcon.swift */,
 				A10000000000000000000004 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -141,6 +150,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				B10000000000000000000015 /* bestof.js in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -159,6 +169,8 @@
 			buildActionMask = 2147483647;
 			files = (
 				B10000000000000000000011 /* Models.swift in Sources */,
+				B10000000000000000000013 /* BestOf.swift in Sources */,
+				B10000000000000000000017 /* RatingIcon.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

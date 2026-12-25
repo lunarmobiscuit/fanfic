@@ -5,6 +5,7 @@ import WebKit
 struct FicReaderApp: App {
     @State private var library: Library
     @State private var downloader: Downloader
+    @State private var bestOf = BestOfLibrary()
 
     init() {
         let library = Library()
@@ -17,6 +18,7 @@ struct FicReaderApp: App {
             RootView()
                 .environment(library)
                 .environment(downloader)
+                .environment(bestOf)
         }
     }
 }
@@ -93,6 +95,28 @@ struct BrowserView: View {
             return "fanfiction.net needs you. Sign in or finish the check below, and the download will carry on. If you end up on another page, tap Reload Chapter."
         }
         return downloader.isRunning ? "Downloading…" : "Sign in, then tap ‹ to return to your library."
+    }
+}
+
+/// fanfiction.net's own page, shown while it's asking the person something before the
+/// Best of page can load.
+struct BestOfWebSheet: View {
+    @Environment(BestOfLibrary.self) private var bestOf
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text("fanfiction.net needs you. This closes by itself once the stories appear.")
+                    .font(.callout)
+                Spacer()
+                Button("Cancel", role: .cancel) { bestOf.cancel() }
+                    .buttonStyle(.bordered)
+            }
+            .padding()
+            Divider()
+            WebPage(webView: bestOf.webView)
+        }
+        .interactiveDismissDisabled()
     }
 }
 

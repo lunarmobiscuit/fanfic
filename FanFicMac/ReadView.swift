@@ -39,7 +39,7 @@ struct ReadView: View {
     @State private var search = ""
     @State private var selection: Set<Int> = []
     @AppStorage("readSort") private var sort = ReadSort.rating
-    /// The fewest stars a story needs to be listed; 0 lists every story.
+    /// The fewest stars a story needs to be listed; 0 lists every story, -1 only Not Good ones.
     @AppStorage("readMinimumStars") private var minimumStars = 0
 
     private var searchWords: [String] { search.split(separator: " ").map(String.init) }
@@ -53,7 +53,7 @@ struct ReadView: View {
         let link = searchLink
         return library.readStories.filter { story in
             if let link { return story.id == link.id }
-            return (story.rating?.stars ?? 0) >= minimumStars && words.allSatisfy { word in
+            return story.passes(ratingFilter: minimumStars) && words.allSatisfy { word in
                 [story.title, story.author, story.summary].contains { $0.localizedStandardContains(word) }
             }
         }.sorted { first, second in
@@ -94,7 +94,7 @@ struct ReadView: View {
             }
             return groups
         case .rating:
-            return ([Rating.three, .two, .one] as [Rating?] + [nil]).compactMap { rating in
+            return ([Rating.three, .two, .one, nil, .notGood] as [Rating?]).compactMap { rating in
                 let matching = stories.filter { $0.rating == rating }
                 return matching.isEmpty ? nil : (rating?.label ?? "Unrated", matching)
             }
@@ -146,7 +146,8 @@ struct ReadView: View {
                             Text("All").tag(0)
                             Label("3 Stars", systemImage: "star.fill").tag(3)
                             Label("2 or 3 Stars", systemImage: "star.leadinghalf.filled").tag(2)
-                            Label("Any Rating", systemImage: "star").tag(1)
+                            Label("1 to 3 Stars", systemImage: "star").tag(1)
+                            Label { Text("Not good") } icon: { NotGoodStar.menuImage }.tag(Rating.notGood.rawValue)
                         }
                         .pickerStyle(.inline)
                     } label: {
@@ -238,11 +239,21 @@ struct ReadView: View {
         }
     }
 
+    /// Which of the iPad's pages each story is on. One being re-read counts as being read.
+    private var pageTags: [Int: String] {
+        var tags: [Int: String] = [:]
+        for story in library.stories { tags[story.id] = story.inDownloads ? "READING" : story.isRead ? "READ" : nil }
+        return tags
+    }
+
     private var bestOfPage: some View {
         let stories = bestOfStories
+        let tags = pageTags
         return List(selection: $selection) {
             if !stories.isEmpty { bestOfProblem }
-            ForEach(stories) { StoryRow(story: $0).tag($0.id) }
+            ForEach(stories) {
+                StoryRow(story: $0, isNotInterested: library.notInterested.contains($0.id), pageTag: tags[$0.id]).tag($0.id)
+            }
             if !stories.isEmpty { bestOfProgress }
         }
         .id(bestOfList) // Each list starts at its top.
@@ -356,11 +367,12 @@ struct ReadView: View {
         return image.withSymbolConfiguration(.init(pointSize: 14, weight: .regular)) ?? image
     }()
 
-    /// Short, so the filter button stays narrow: All, ★3, ★2+ or ★1+.
+    /// Short, so the filter button stays narrow: All, ★3, ★2+, ★1+ or Not good.
     private var filterLabel: String {
         switch minimumStars {
         case 0: "All"
         case 3: "★3"
+        case Rating.notGood.rawValue: "Not good"
         default: "★\(minimumStars)+"
         }
     }
@@ -419,11 +431,23 @@ struct ReadView: View {
 
 struct StoryRow: View {
     let story: Story
+    var isNotInterested = false
+    /// Names the iPad page a Best of story is on: "READING" or "READ".
+    var pageTag: String?
 
     var body: some View {
         HStack(alignment: .top) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(story.title).font(.title3.bold())
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(story.title).font(.title3.bold())
+                    if pageTag != nil || story.isShort {
+                        HStack(spacing: 5) {
+                            if let pageTag { StoryTag(text: pageTag) }
+                            if story.isShort { StoryTag(text: "SHORT", color: Color(white: 0.5)) }
+                        }
+                        .offset(y: -2)
+                    }
+                }
                 if !story.author.isEmpty { Text("by \(story.author)").foregroundStyle(.secondary) }
                 if !story.summary.isEmpty { Text(story.summary) }
                 if !story.details.isEmpty {
@@ -435,22 +459,11 @@ struct StoryRow: View {
                 RatingIcon(rating: rating)
                     .foregroundStyle(.secondary)
                     .accessibilityLabel(rating.label)
+            } else if isNotInterested {
+                NotInterestedIcon().foregroundStyle(.secondary)
             }
         }
         .padding(.vertical, 6)
-    }
-}
-
-/// Three stars, filled up to the rating; no rating shows three empty stars.
-struct RatingIcon: View {
-    let rating: Rating?
-
-    var body: some View {
-        HStack(spacing: 2) {
-            ForEach(1...3, id: \.self) { star in
-                Image(systemName: star <= (rating?.stars ?? 0) ? "star.fill" : "star")
-            }
-        }
     }
 }
 

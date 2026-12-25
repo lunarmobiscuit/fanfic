@@ -71,20 +71,42 @@ struct Story: Codable, Identifiable, Sendable {
         guard let range = details.range(of: #"Words: [\d,]+"#, options: .regularExpression) else { return nil }
         return Int(details[range].dropFirst(7).filter(\.isNumber))
     }
-    var isComplete: Bool { nextMissingChapter == nil }
+    /// The Read page's rating menu: 0 lets every story through, 1 to 3 those with at least
+    /// so many stars, and Not Good's value only those rated Not Good.
+    func passes(ratingFilter: Int) -> Bool {
+        switch ratingFilter {
+        case 0: true
+        case Rating.notGood.rawValue: rating == .notGood
+        default: (rating?.stars ?? 0) >= ratingFilter
+        }
+    }
+    /// Also true of stories downloaded before their details were filled in.
+    var lacksDetails: Bool { needsDetails || words == nil }
+    /// 5,000 words or fewer. False while the length isn't known yet.
+    var isShort: Bool { words.map { $0 <= 5000 } ?? false }
+    /// Every chapter is on the iPad. A story still waiting for its first page has no chapter list yet.
+    var isComplete: Bool { !chapters.isEmpty && nextMissingChapter == nil }
     var nextMissingChapter: Int? {
         chapters.first { !downloaded.contains($0.number) }?.number
     }
 }
 
-/// How much a person liked a story: one to three stars.
+/// How much a person liked a story: one to three stars, or Not Good, which is below
+/// having no rating.
 enum Rating: Int, CaseIterable, Identifiable, Sendable, Codable {
-    case one = 1, two, three
+    case notGood = -1, one = 1, two, three
+    static let starred: [Rating] = [.one, .two, .three]
     var id: Int { rawValue }
     var stars: Int { rawValue }
-    /// For sorting, best first. Unrated stories come last.
+    /// For sorting, best first. Unrated stories come after one star, and Not Good last.
     static func rank(_ rating: Rating?) -> Int { 3 - (rating?.rawValue ?? 0) }
-    var label: String { stars == 1 ? "1 Star" : "\(stars) Stars" }
+    var label: String {
+        switch self {
+        case .notGood: "Not Good"
+        case .one: "1 Star"
+        default: "\(stars) Stars"
+        }
+    }
 
     init(from decoder: Decoder) throws {
         let value = try decoder.singleValueContainer()

@@ -2,10 +2,16 @@ import SwiftUI
 
 /// Which list the library shows.
 enum LibraryPage: String, CaseIterable, Identifiable {
-    case downloaded, read
+    case downloaded, read, bestOf
     var id: String { rawValue }
     /// The downloaded page is titled Reading: the stories in progress.
-    var title: String { self == .read ? "Read" : "Reading" }
+    var title: String {
+        switch self {
+        case .downloaded: "Reading"
+        case .read: "Read"
+        case .bestOf: "Best of"
+        }
+    }
 }
 
 /// How the Read page is sorted.
@@ -38,7 +44,11 @@ private struct RatingRequest: Identifiable {
 struct LibraryView: View {
     @Environment(Library.self) private var library
     @Environment(Downloader.self) private var downloader
+    @Environment(BestOfLibrary.self) private var bestOf
     @AppStorage("libraryPage") private var page = LibraryPage.downloaded
+    @AppStorage("bestOfList") private var bestOfList = BestOfList.allTime
+    /// The story open in the reader, if any.
+    @State private var opened: [Int] = []
     @State private var isAdding = false
     @State private var editMode = EditMode.inactive
     @State private var storyToDelete: Story?
@@ -52,18 +62,21 @@ struct LibraryView: View {
     @AppStorage("readSort") private var sort = ReadSort.rating
     /// The fewest stars a Read story needs to be listed; 0 lists every story.
     @AppStorage("readMinimumStars") private var minimumStars = 0
+    /// The story most recently opened in the reader.
+    @AppStorage("lastReadStory") private var lastReadStory = 0
 
     /// Downloaded stories keep the order the person gives them. Read stories are sorted by
     /// rating (best first), title, or length (shortest first; stories of unknown length last),
     /// with title breaking ties.
     private var shown: [Story] {
+        if page == .bestOf { return bestOfStories }
         guard page == .read else { return library.stories.filter(\.inDownloads) }
         let words = searchWords
         let link = searchLink
         return library.stories.filter { story in
             // A pasted fanfiction.net address finds that story, whatever chapter or title it names.
             if let link { return story.isRead && story.id == link.id }
-            return story.isRead && (story.rating?.stars ?? 0) >= minimumStars && words.allSatisfy { word in
+            return story.isRead && passesRatingFilter(story) && words.allSatisfy { word in
                 [story.title, story.author, story.summary].contains { $0.localizedStandardContains(word) }
             }
         }.sorted { first, second in
@@ -77,6 +90,18 @@ struct LibraryView: View {
             case .title: break
             }
             return first.title.localizedStandardCompare(second.title) == .orderedAscending
+        }
+    }
+
+    /// The chosen Best of list, in fanfiction.net's order. A story that's also in the library
+    /// brings its rating and downloaded chapters, with the site's current summary and details.
+    private var bestOfStories: [Story] {
+        let owned = Dictionary(library.stories.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return bestOf.stories(bestOfList).map { found in
+            guard var story = owned[found.id] else { return found }
+            story.summary = found.summary
+            story.details = found.details
+            return story
         }
     }
 
@@ -106,7 +131,7 @@ struct LibraryView: View {
             }
             return groups
         }
-        return ([Rating.three, .two, .one] as [Rating?] + [nil]).compactMap { rating in
+        return ([Rating.three, .two, .one, nil, .notGood] as [Rating?]).compactMap { rating in
             let matching = stories.filter { $0.rating == rating }
             return matching.isEmpty ? nil : (rating?.label ?? "Unrated", matching)
         }
@@ -143,8 +168,9 @@ struct LibraryView: View {
     }
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $opened) {
             List {
+                if page == .bestOf && !shown.isEmpty { bestOfProblem }
                 ForEach(groups, id: \.title) { group in
                     Section {
                         rows(group.stories)
@@ -153,7 +179,10 @@ struct LibraryView: View {
                     }
                     .indexLabel(showsIndex ? group.title : nil)
                 }
+                if page == .bestOf && !shown.isEmpty { bestOfProgress }
             }
+            // Each Best of list starts at its top.
+            .id(page == .bestOf ? bestOfList.rawValue : "library")
             .showsSectionIndex(showsIndex)
             // While the search field is active, tapping anywhere in the list puts it down.
             // At other times this gesture is off, so it can't take taps from the rows.
@@ -164,9 +193,11 @@ struct LibraryView: View {
             .background(Color(.systemGroupedBackground))
             .overlay {
                 if shown.isEmpty {
-                    if page == .read && !search.isEmpty {
+                    if page == .bestOf {
+                        bestOfEmpty
+                    } else if page == .read && !search.isEmpty {
                         ContentUnavailableView.search(text: search)
-                    } else if page == .read && minimumStars > 0 {
+                    } else if page == .read && minimumStars != 0 {
                         ContentUnavailableView("No Stories with That Rating", systemImage: "star",
                                                description: Text("Choose All from the star menu to see every story."))
                     } else if page == .read {
@@ -207,6 +238,10 @@ struct LibraryView: View {
                     }
                 }
             }
+            .task(id: page == .bestOf ? bestOfList : nil) {
+                if page == .bestOf { bestOf.loadIfNeeded(bestOfList) }
+            }
+            .sheet(isPresented: .constant(page == .bestOf && bestOf.needsPerson)) { BestOfWebSheet() }
             .onChange(of: page) { editMode = .inactive; searchFocused = false }
             .onChange(of: searchFocused) {
                 // The search box widens while typing in it, and an empty one
@@ -261,6 +296,7 @@ struct LibraryView: View {
     private func rows(_ stories: [Story]) -> some View {
         ForEach(stories) { story in
             row(story)
+                .listRowBackground(highlight(story))
                 .swipeActions(edge: .leading, allowsFullSwipe: true) {
                     // The first button is the one a full swipe uses.
                     if page == .downloaded {
@@ -274,6 +310,13 @@ struct LibraryView: View {
                         .tint(.teal)
                         rateButton(story)
                         browserButton(story)
+                    } else if page == .bestOf {
+                        Button(story.isRead && !isOnReading(story) ? "Re-read" : "Read",
+                               systemImage: "arrow.down.circle") { readBestOf(story) }
+                            .tint(.blue)
+                        browserButton(story)
+                        // Ratings are kept with the library's stories.
+                        if library.story(story.id) != nil { rateButton(story) }
                     } else {
                         browserButton(story)
                         rateButton(story)
@@ -290,10 +333,46 @@ struct LibraryView: View {
                         // Not a destructive role: that would hide the row before the person confirms.
                         Button("Delete", systemImage: "trash") { storyToDelete = story }
                             .tint(.red)
+                    } else if page == .bestOf && story.rating == nil {
+                        // A story with a rating has been read, so it isn't offered there.
+                        let marked = library.notInterested.contains(story.id)
+                        Button(marked ? "Clear" : "Not interested",
+                               systemImage: marked ? "star" : NotInterestedIcon.symbol) {
+                            library.setNotInterested(story.id, !marked)
+                        }
+                        .tint(.gray)
                     }
                 }
         }
         .onMove(perform: page == .downloaded ? { library.move(shown.map(\.id), from: $0, to: $1) } : nil)
+    }
+
+    /// On the Reading page, a very light grey behind stories being downloaded or waiting to
+    /// be, and a very light green behind the story last read. Nil is the usual white.
+    private func highlight(_ story: Story) -> Color? {
+        guard page == .downloaded else { return nil }
+        if downloader.isRunning, downloader.queue.contains(where: { $0.id == story.id }) {
+            return Color(white: 0.955)
+        }
+        return story.id == lastReadStory ? Color(red: 0.92, green: 0.98, blue: 0.92) : nil
+    }
+
+    /// Whether a Best of story is on the Reading page, or about to be once its first chapter arrives.
+    private func isOnReading(_ story: Story) -> Bool {
+        library.story(story.id)?.inDownloads == true || downloader.queue.contains { $0.id == story.id }
+    }
+
+    /// Read on the Best of page: opens a story that has downloaded, on the Reading page.
+    /// Any other story is downloaded to the bottom of the Reading page.
+    private func readBestOf(_ story: Story) {
+        library.setNotInterested(story.id, false)
+        let saved = library.story(story.id)
+        let canOpen = saved?.inDownloads == true && saved?.downloaded.isEmpty == false
+        if !canOpen || saved?.isComplete == false { downloader.add(story.link, known: story) }
+        if canOpen {
+            page = .downloaded
+            opened = [story.id]
+        }
     }
 
     private func closeRating() {
@@ -312,21 +391,88 @@ struct LibraryView: View {
         .tint(.gray)
     }
 
-    /// The Reading / Read switch in the top-left corner, with the Read page's sort and search to its right.
+    /// Below the stories so far, while the list's other pages load.
+    @ViewBuilder
+    private var bestOfProgress: some View {
+        if let page = bestOf.pageLoading(bestOfList) {
+            HStack(spacing: 8) {
+                ProgressView()
+                Text("Loading page \(page) of \(BestOfLibrary.pagesPerList)")
+            }
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity)
+        }
+    }
+
+    /// Above the stories, when the rest of the list or a refresh didn't load.
+    @ViewBuilder
+    private var bestOfProblem: some View {
+        if let problem = bestOf.failures[bestOfList] {
+            HStack {
+                Text(problem).foregroundStyle(.secondary)
+                Spacer()
+                Button("Try Again") { bestOf.loadIfNeeded(bestOfList) }
+                    .buttonStyle(.bordered)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var bestOfEmpty: some View {
+        if let problem = bestOf.failures[bestOfList] {
+            ContentUnavailableView {
+                Label("Couldn't Load Stories", systemImage: "wifi.exclamationmark")
+            } description: {
+                Text(problem)
+            } actions: {
+                Button("Try Again") { bestOf.loadIfNeeded(bestOfList) }
+            }
+        } else {
+            ProgressView("Loading from fanfiction.net…")
+        }
+    }
+
+    /// The Reading / Read / Best of switch in the top-left corner, with the Read page's sort and
+    /// search, or the Best of page's lists and refresh button, to its right.
     private var header: some View {
         HStack(spacing: 16) {
             Picker("Show", selection: $page) {
                 ForEach(LibraryPage.allCases) { Text($0.title).tag($0) }
             }
             .pickerStyle(.segmented)
-            // Both halves are always the same width, so give them room around "Reading".
+            // The parts are always the same width. Any wider, and the Read page's header
+            // may not fit on an iPad mini.
             .frame(width: 240)
             if page == .read {
                 if !searchOpen { sortPicker; starFilter }
                 searchField
             }
+            if page == .bestOf {
+                Picker("Best of", selection: $bestOfList) {
+                    ForEach(BestOfList.allCases) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .frame(width: 250)
+                refreshButton
+            }
         }
         .fixedSize()
+    }
+
+    /// Reads the Best of list on screen again from fanfiction.net. While the list loads it
+    /// is dimmed, and refresh() ignores it. Don't use .disabled here: the header is a single
+    /// toolbar item, and a disabled button in it stops the switches from taking taps too.
+    private var refreshButton: some View {
+        let loading = bestOf.pageLoading(bestOfList) != nil
+        return Button { bestOf.refresh(bestOfList) } label: {
+            Image(systemName: "arrow.clockwise")
+                .foregroundStyle(loading ? Color.secondary.opacity(0.5) : Color.primary)
+                .frame(width: 40, height: 40)
+                .background(Color(.tertiarySystemFill), in: Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Refresh \(bestOfList.title)")
+        .accessibilityValue(loading ? "Loading" : "")
     }
 
     /// Three icons, one chosen: sort by rating, by title, or by length.
@@ -340,14 +486,21 @@ struct LibraryView: View {
         .fixedSize()
     }
 
-    /// Shows only stories with at least so many stars: all, 3, 2 or more, or any rating.
+    /// Whether the Read page's rating menu lets a story through.
+    private func passesRatingFilter(_ story: Story) -> Bool {
+        story.passes(ratingFilter: minimumStars)
+    }
+
+    /// Shows only stories with at least so many stars (all, 3, 2 or more, or 1 or more),
+    /// or only those rated Not Good.
     private var starFilter: some View {
         Menu {
             Picker("Show", selection: $minimumStars) {
                 Text("All").tag(0)
                 Label("3 Stars", systemImage: "star.fill").tag(3)
                 Label("2 or 3 Stars", systemImage: "star.leadinghalf.filled").tag(2)
-                Label("Any Rating", systemImage: "star").tag(1)
+                Label("1 to 3 Stars", systemImage: "star").tag(1)
+                Label { Text("Not good") } icon: { NotGoodStar.menuImage }.tag(Rating.notGood.rawValue)
             }
         } label: {
             Label("Filter by Rating", systemImage: "star.fill")
@@ -366,7 +519,7 @@ struct LibraryView: View {
         .buttonStyle(.plain)
         .frame(width: 40, height: 40)
         .fixedSize()
-        .accessibilityValue(minimumStars == 0 ? "All" : minimumStars == 1 ? "Any rating" : "\(minimumStars) stars or more")
+        .accessibilityValue(minimumStars == 0 ? "All" : minimumStars < 0 ? "Not good" : minimumStars == 1 ? "1 to 3 stars" : "\(minimumStars) stars or more")
     }
 
     private var searchField: some View {
@@ -402,11 +555,16 @@ struct LibraryView: View {
     @ViewBuilder
     private func row(_ story: Story) -> some View {
         let onDownloads = page == .downloaded
-        if !onDownloads && story.downloaded.isEmpty {
-            Button { browsing = story } label: { StoryRow(story: story, onDownloads: false) }
+        let isNotInterested = page == .bestOf && library.notInterested.contains(story.id)
+        // A story being re-read is on both pages, and counts as being read.
+        let pageTag: String? = page != .bestOf ? nil : isOnReading(story) ? "READING" : story.isRead ? "READ" : nil
+        if onDownloads && story.chapters.isEmpty {
+            StoryRow(story: story, onDownloads: true) // Nothing to open until its first chapter arrives.
+        } else if !onDownloads && story.downloaded.isEmpty {
+            Button { browsing = story } label: { StoryRow(story: story, onDownloads: false, isNotInterested: isNotInterested, pageTag: pageTag) }
                 .foregroundStyle(.primary)
         } else {
-            NavigationLink(value: story.id) { StoryRow(story: story, onDownloads: onDownloads) }
+            NavigationLink(value: story.id) { StoryRow(story: story, onDownloads: onDownloads, isNotInterested: isNotInterested, pageTag: pageTag) }
         }
     }
 }
@@ -416,6 +574,10 @@ struct StoryRow: View {
     let story: Story
     /// On the Downloaded page the row shows reading and download progress.
     let onDownloads: Bool
+    /// Shown in place of a rating on the Best of page.
+    var isNotInterested = false
+    /// Names the page a Best of story is on: "READING" or "READ".
+    var pageTag: String?
 
     var body: some View {
         HStack(alignment: .top) {
@@ -425,7 +587,16 @@ struct StoryRow: View {
                 .padding(.top, 7)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
-                Text(story.title).font(.title3.bold())
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Text(story.title).font(.title3.bold())
+                    if pageTag != nil || story.isShort {
+                        HStack(spacing: 6) {
+                            if let pageTag { StoryTag(text: pageTag) }
+                            if story.isShort { StoryTag(text: "SHORT", color: Color(white: 0.5)) }
+                        }
+                        .offset(y: -3)
+                    }
+                }
                 if !story.author.isEmpty { Text("by \(story.author)").foregroundStyle(.secondary) }
                 if !story.summary.isEmpty { Text(story.summary).font(.callout) }
                 if !story.details.isEmpty {
@@ -442,6 +613,11 @@ struct StoryRow: View {
                         .foregroundStyle(.secondary)
                         .accessibilityLabel(rating.label)
                         .padding(.top, 2)
+                } else if isNotInterested {
+                    NotInterestedIcon()
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .padding(.top, 2)
                 }
                 if onDownloads, !story.isComplete, !downloader.queue.contains(where: { $0.id == story.id }) {
                     Button("Resume", systemImage: "arrow.down.circle") { downloader.add(story.link) }
@@ -453,9 +629,14 @@ struct StoryRow: View {
     }
 
     private var progress: String {
+        let place = downloader.queue.firstIndex { $0.id == story.id }
+        if story.chapters.isEmpty {
+            return place == nil ? "Not downloaded yet" : place == 0 ? "Downloading" : "Waiting to download"
+        }
         let reading = "Reading chapter \(story.lastChapter) of \(story.chapters.count)"
-        return story.isComplete ? reading
-            : "\(reading) · \(story.downloaded.count) of \(story.chapters.count) downloaded"
+        if story.isComplete { return reading }
+        return "\(reading) · \(story.downloaded.count) of \(story.chapters.count) downloaded"
+            + ((place ?? 0) > 0 ? " · Waiting" : "")
     }
 }
 
@@ -476,8 +657,8 @@ struct DownloadBar: View {
             HStack {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(library.story(link.id)?.title ?? "New story").bold()
-                    Text(status).font(.callout).foregroundStyle(.secondary)
-                    if let story = library.story(link.id) {
+                    Text(status + waiting).font(.callout).foregroundStyle(.secondary)
+                    if let story = library.story(link.id), !story.chapters.isEmpty {
                         ProgressView(value: Double(story.downloaded.count), total: Double(story.chapters.count))
                     }
                 }
@@ -495,9 +676,15 @@ struct DownloadBar: View {
         }
     }
 
+    /// How many stories come after this one.
+    private var waiting: String {
+        let count = downloader.queue.count - 1
+        return count > 0 ? " \(count) more waiting." : ""
+    }
+
     private var status: String {
         switch downloader.phase {
-        case .idle: "Waiting"
+        case .idle: "Waiting."
         case .loading(let chapter): "Downloading chapter \(chapter). Keep the app open."
         case .checking: "Checking for new chapters."
         case .pausing(let next): "Pausing before chapter \(next). Keep the app open."

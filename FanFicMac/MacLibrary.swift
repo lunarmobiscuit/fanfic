@@ -7,6 +7,8 @@ import Observation
 @MainActor @Observable
 final class MacLibrary {
     private(set) var stories: [Story] = []
+    /// Best of stories marked Not Interested on the iPad.
+    private(set) var notInterested: Set<Int> = []
     private(set) var connected: iPadSync.Device?
     private(set) var isSyncing = false
     var errorMessage: String?
@@ -106,5 +108,7 @@ final class MacLibrary {
             }
         }
         stories = loaded
+        let marked = try? Data(contentsOf: root.appending(path: "notInterested.json"))
+        notInterested = marked.flatMap { try? JSONDecoder().decode(Set<Int>.self, from: $0) } ?? []
     }
 }

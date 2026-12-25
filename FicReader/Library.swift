@@ -7,6 +7,9 @@ import SwiftUI
 @MainActor @Observable
 final class Library {
     private(set) var stories: [Story] = []
+    /// Best of stories the person doesn't want to read. Kept with the stories, apart from the
+    /// Best of lists, so refreshing those leaves it alone.
+    private(set) var notInterested: Set<Int> = []
     var errorMessage: String?
     private let root: URL
 
@@ -26,6 +29,13 @@ final class Library {
         var story = story(link.id) ?? Story(
             id: link.id, slug: link.slug, title: page.title, author: page.author,
             summary: page.summary, details: page.details, chapters: [])
+        // A story listed before its first page was read gets its details from this page.
+        if story.chapters.isEmpty || story.words == nil {
+            if !page.title.isEmpty { story.title = page.title }
+            if !page.author.isEmpty { story.author = page.author }
+            if !page.summary.isEmpty { story.summary = page.summary }
+            if !page.details.isEmpty { story.details = page.details }
+        }
         let titles = page.chapters.isEmpty ? [page.title] : page.chapters
         story.chapters = titles.enumerated().map { Chapter(number: $0.offset + 1, title: $0.element) }
 
@@ -59,12 +69,37 @@ final class Library {
         do { try store(story) } catch { errorMessage = error.localizedDescription }
     }
 
-    /// Lists a story on the Downloaded page too, ready to download, keeping it on
-    /// the Read page if it's there.
-    func addToDownloads(_ id: Int) {
-        guard var story = story(id), !story.inDownloads else { return }
+    /// Marks a Best of story as one not to read, or takes that back.
+    func setNotInterested(_ id: Int, _ marked: Bool) {
+        guard notInterested.contains(id) != marked else { return }
+        if marked { notInterested.insert(id) } else { notInterested.remove(id) }
+        do {
+            try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+            try JSONEncoder().encode(notInterested.sorted()).write(to: notInterestedURL, options: .atomic)
+        } catch { errorMessage = error.localizedDescription }
+    }
+
+    /// Lists a story at the bottom of the Downloaded page too, ready to download, keeping
+    /// it on the Read page if it's there. A story new to the library is listed right away,
+    /// with whatever is known about it, so it shows while it waits its turn.
+    func addToDownloads(_ link: StoryLink, known: Story? = nil) {
+        let id = link.id
+        guard var story = story(id) else {
+            let title = link.slug.replacingOccurrences(of: "-", with: " ")
+            let new = Story(id: id, slug: link.slug, title: known?.title ?? (title.isEmpty ? "New story" : title),
+                            author: known?.author ?? "", summary: known?.summary ?? "",
+                            details: known?.details ?? "", chapters: [])
+            do { try store(new) } catch { errorMessage = error.localizedDescription }
+            return
+        }
+        guard !story.inDownloads else { return }
         story.inDownloads = true
-        do { try store(story) } catch { errorMessage = error.localizedDescription }
+        do {
+            try store(story)
+            stories.removeAll { $0.id == id }
+            stories.append(story)
+            try saveOrder()
+        } catch { errorMessage = error.localizedDescription }
     }
 
     /// Takes a story that is also on the Read page off the Downloaded page,
@@ -153,7 +188,7 @@ final class Library {
         if let index = stories.firstIndex(where: { $0.id == story.id }) {
             stories[index] = story
         } else {
-            stories.insert(story, at: 0)
+            stories.append(story) // New stories go to the bottom.
             try saveOrder()
         }
     }
@@ -167,6 +202,10 @@ final class Library {
             } catch {
                 errorMessage = "Story \(folder.lastPathComponent) couldn't be opened: \(error.localizedDescription)"
             }
+        }
+        if let data = try? Data(contentsOf: notInterestedURL) {
+            do { notInterested = try JSONDecoder().decode(Set<Int>.self, from: data) }
+            catch { errorMessage = "The Not Interested list couldn't be opened: \(error.localizedDescription)" }
         }
         let order = (try? JSONDecoder().decode([Int].self, from: Data(contentsOf: orderURL))) ?? []
         let places = Dictionary(order.enumerated().map { ($0.element, $0.offset) }, uniquingKeysWith: min)
@@ -210,6 +249,7 @@ final class Library {
     }
 
     private var orderURL: URL { root.appending(path: "order.json") }
+    private var notInterestedURL: URL { root.appending(path: "notInterested.json") }
     private func folder(_ id: Int) -> URL { root.appending(path: String(id)) }
     private func chapterURL(_ id: Int, _ chapter: Int) -> URL { folder(id).appending(path: "\(chapter).html") }
 }

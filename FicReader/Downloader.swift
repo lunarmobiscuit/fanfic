@@ -46,11 +46,6 @@ final class Downloader: NSObject {
     @ObservationIgnored private let favoritesScript: String
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var pageError: String?
-    @ObservationIgnored private var nextRequestAt = Date.distantPast
-
-    /// fanfiction.net's terms only allow offline readers that request pages no
-    /// faster than a person could. Please don't shorten this.
-    private let secondsBetweenChapters = 10.0...16.0
 
     var current: StoryLink? { queue.first }
     var isRunning: Bool {
@@ -74,8 +69,10 @@ final class Downloader: NSObject {
         super.init()
     }
 
-    func add(_ link: StoryLink) {
-        library.addToDownloads(link.id) // A story from the Read page is listed on both.
+    /// Queues a story. Stories download one after another, in the order they were added.
+    /// `known` is what a Best of list says about a story that's new to the library.
+    func add(_ link: StoryLink, known: Story? = nil) {
+        library.addToDownloads(link, known: known) // A story from the Read page is listed on both.
         if !queue.contains(where: { $0.id == link.id }) { queue.append(link) }
         start()
     }
@@ -166,7 +163,7 @@ final class Downloader: NSObject {
     @ObservationIgnored private var detailsTask: Task<Void, Never>?
 
     private var storiesNeedingDetails: [Story] {
-        library.stories.filter { $0.needsDetails && !detailsFailed.contains($0.id) }
+        library.stories.filter { $0.lacksDetails && !detailsFailed.contains($0.id) }
     }
 
     /// Starts filling in missing details, one story page at a time at the same
@@ -196,6 +193,8 @@ final class Downloader: NSObject {
                 try await waitForTurn()
                 if let page = try await fetchDetails(story.link) {
                     library.updateDetails(story.id, from: page)
+                    // A page without a word count isn't read again and again.
+                    if library.story(story.id)?.lacksDetails == true { detailsFailed.insert(story.id) }
                     failuresInARow = 0
                 } else {
                     detailsFailed.insert(story.id)
@@ -260,15 +259,17 @@ final class Downloader: NSObject {
     }
 
     private func pace(before chapter: Int) async throws {
-        if nextRequestAt > Date() { phase = .pausing(next: chapter) }
+        if RequestPace.nextRequestAt > Date() { phase = .pausing(next: chapter) }
         try await waitForTurn()
     }
 
     /// Waits until enough time has passed since the last page fanfiction.net served.
     private func waitForTurn() async throws {
-        let delay = nextRequestAt.timeIntervalSinceNow
-        if delay > 0 { try await Task.sleep(for: .seconds(delay)) }
-        nextRequestAt = Date().addingTimeInterval(.random(in: secondsBetweenChapters))
+        // The Best of page may load a page meanwhile, so look again after each wait.
+        while case let delay = RequestPace.nextRequestAt.timeIntervalSinceNow, delay > 0 {
+            try await Task.sleep(for: .seconds(delay))
+        }
+        RequestPace.noteRequest()
     }
 
     /// Reads every page of the signed-in person's favorite stories on fanfiction.net,

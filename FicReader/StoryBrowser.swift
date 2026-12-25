@@ -55,7 +55,7 @@ private struct BrowserPage: UIViewRepresentable {
 }
 
 /// Asks for a rating. When `finishing`, the story is being marked as read.
-/// The rating pop-up: a row of three stars in a small card near the top of the screen.
+/// The rating pop-up: Not Good and a row of three stars in a small card near the top of the screen.
 /// Tapping outside it closes it without changing anything.
 struct RatingPopup: View {
     let story: Story
@@ -91,7 +91,17 @@ struct RatingPopup: View {
             }
             // Tapping the second star gives two stars, and so on.
             HStack(spacing: 14) {
-                ForEach(Rating.allCases) { rating in
+                let isNotGood = story.rating == .notGood
+                Button { onChoose(isNotGood && !finishing ? nil : .notGood) } label: {
+                    NotGoodStar(isLit: isNotGood)
+                        .font(.system(size: 36))
+                        .frame(minWidth: 56, minHeight: 50)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Rating.notGood.label)
+                .accessibilityAddTraits(isNotGood ? .isSelected : [])
+                ForEach(Rating.starred) { rating in
                     let chosen = story.rating == rating
                     let lit = rating.stars <= (story.rating?.stars ?? 0)
                     Button {
@@ -120,19 +130,5 @@ struct RatingPopup: View {
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
         .shadow(color: .black.opacity(0.15), radius: 20, y: 6)
         .padding(.horizontal, 24)
-    }
-}
-
-/// A rating as three stars, as many filled as the rating.
-/// Three stars, filled up to the rating; no rating shows three empty stars.
-struct RatingIcon: View {
-    let rating: Rating?
-
-    var body: some View {
-        HStack(spacing: 2) {
-            ForEach(1...3, id: \.self) { star in
-                Image(systemName: star <= (rating?.stars ?? 0) ? "star.fill" : "star")
-            }
-        }
     }
 }
